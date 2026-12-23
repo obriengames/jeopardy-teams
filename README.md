@@ -7,12 +7,14 @@ A team version of family Jeopardy for big groups. The host runs the board on a T
 ## How a clue works
 
 1. The host picks a clue and **holds SPACE** while reading it out loud. Teams see the clue on their phones.
-2. The host **lets go of SPACE**. Every team's buzzer turns red, and teams have 15 seconds to raise their flag.
-3. Any number of teams can buzz in. Buzzing raises the team's flag and opens a whiteboard, and the team has 5 seconds to write its answer and tap **Submit**. Whatever is written when time runs out is sent automatically.
-4. The host's screen lists, at the top right, each team that buzzed in, then says **All answers are in**.
-5. The host checks each whiteboard (✓ or ✗) and taps **Score & back to board**. Correct answers earn the clue's value, and wrong answers lose it.
+2. The host **lets go of SPACE**. Every team's buzzer turns red. If no team buzzes in within **10 seconds**, the clue is over.
+3. The first buzz starts a shared **15-second round clock**. Buzzing raises the team's flag and opens a whiteboard for writing the answer, then tapping **Submit**.
+4. Other teams can still buzz in until that clock runs out. They join the same clock, which doesn't reset. Whatever is written when time runs out is sent automatically.
+5. The round ends early only if every team has buzzed in and submitted.
+6. The host's screen lists, at the top right, each team that buzzed in, then says **All answers are in**.
+7. The host checks each whiteboard (✓ or ✗) and taps **Score & back to board**. Correct answers earn the clue's value, and wrong answers lose it.
 
-Both timers can be changed on the setup screen.
+Both times (10 and 15 seconds) can be changed on the setup screen.
 
 Tapping the gray buzzer twice quickly before flags open freezes it for 1 second.
 

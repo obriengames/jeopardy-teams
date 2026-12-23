@@ -751,8 +751,8 @@ button.mark::after{content:"tap to flip";position:absolute;top:100%;margin-top:4
         <div class="seats" id="setupSeats"></div>
         <h2 style="margin-top:6px">Timing</h2>
         <div class="timing">
-          <label><span class="label">Time to raise a flag</span><select class="field" id="cfgWin"><option value="10">10 seconds</option><option value="15">15 seconds</option><option value="20">20 seconds</option><option value="30">30 seconds</option></select></label>
-          <label><span class="label">Time to write after raising</span><select class="field" id="cfgAns"><option value="5">5 seconds</option><option value="8">8 seconds</option><option value="10">10 seconds</option><option value="15">15 seconds</option><option value="20">20 seconds</option></select></label>
+          <label><span class="label">Wait for the first flag</span><select class="field" id="cfgWin"><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="15">15 seconds</option><option value="20">20 seconds</option></select></label>
+          <label><span class="label">Round time after the first flag</span><select class="field" id="cfgAns"><option value="10">10 seconds</option><option value="15">15 seconds</option><option value="20">20 seconds</option><option value="30">30 seconds</option></select></label>
         </div>
       </div>
       <div class="panel">
@@ -1569,7 +1569,7 @@ function newHostState(local){
     kicked:[],episode:buildDefaultEpisode(),round:"SJ",used:[],dd:{SJ:[],DJ:[]},cur:null,cs:0,control:null,gameNo:1,fj:null,cfg:defaultCfg(),saved:Date.now()};
 }
 const MAX_TEAMS=60, GRACE_MS=2500;
-function defaultCfg(){ const c=store.get("jt.cfg",null)||{}; return {win:[10,15,20,30].includes(+c.win)?+c.win:15,ans:[5,8,10,15,20].includes(+c.ans)?+c.ans:5}; }
+function defaultCfg(){ const c=store.get("jt.cfg2",null)||{}; return {win:[5,10,15,20].includes(+c.win)?+c.win:10,ans:[10,15,20,30].includes(+c.ans)?+c.ans:15}; }
 function autoAvatar(){ const used=new Set(H.seats.map(s=>s.avatar)); const free=CRITTERS.find(c=>!used.has(c.id)); return (free||CRITTERS[H.seats.length%CRITTERS.length]).id; }
 function saveHost(){ if(!H) return; H.saved=Date.now(); store.set(HKEY,H); }
 
@@ -1617,7 +1617,9 @@ function onHostPeers(ch){
     const c=H.cur;
     if(c&&!c.dd&&c.rd==="open"&&c.tb){
       if(c.bz.open&&pr.buzz&&pr.buzz.c===H.cs&&pr.buzz.n===c.bz.n&&!c.tb[key]){
-        const now=Date.now(); c.tb[key]={t:now,due:now+H.cfg.ans*1000,a:"",sub:false,late:false}; c.order.push(key); flagsUp++;
+        /* The first flag starts one shared round clock. Later flags join the same clock (it never resets). */
+        const now=Date.now(); if(!c.bz.D){ c.bz.D=now+H.cfg.ans*1000; c.bz.end=c.bz.D; }
+        c.tb[key]={t:now,due:c.bz.D,a:"",sub:false,late:false}; c.order.push(key); flagsUp++;
       }
       const tb=c.tb[key];
       if(tb&&!tb.sub&&pr.ans&&pr.ans.c===H.cs&&pr.ans.n===c.bz.n){ tb.a=cleanText(pr.ans.a,80); tb.sub=true; autoMark(c,key); modalDirty=true; }
@@ -1699,7 +1701,8 @@ function pushHost(){
       if(c.dd){ o.ds=c.ds; o.who=c.who; if(c.ds==="wager"&&c.who!=null) o.mx=ddMax(c.who); if(c.ds==="clue"){ o.q=trunc(c.q,560); o.wg=c.wager||0; } }
       else {
         o.rd=c.rd; if(c.rd!=="idle") o.q=trunc(c.q,560);
-        o.bz={n:c.bz.n,open:c.bz.open?1:0,w:H.cfg.win*1000,aw:H.cfg.ans*1000};
+        const nowMs=Date.now();
+        o.bz={n:c.bz.n,open:c.bz.open?1:0,wl:c.bz.open?Math.max(0,c.bz.end-nowMs):0,dl:c.bz.D?Math.max(0,c.bz.D-nowMs):0,aw:H.cfg.ans*1000};
         if(c.order&&c.order.length){ o.fl=c.order.slice(); o.sb=c.order.filter(k=>c.tb[k]&&c.tb[k].sub); }
       }
       if(c.ansShown) o.a=trunc(c.a,160);
@@ -1872,7 +1875,7 @@ function endHold(){
 function cancelHold(){ hold.active=false; cancelAnimationFrame(hold.raf); }
 /* Flags open for every team at once. Each team that raises a flag gets its own short writing timer. */
 function openBuzzers(){
-  const c=H.cur; c.rd="open"; c.bz.n++; c.bz.win=null; c.bz.open=true; c.bz.t0=Date.now(); c.bz.end=c.bz.t0+H.cfg.win*1000;
+  const c=H.cur; c.rd="open"; c.bz.n++; c.bz.win=null; c.bz.open=true; c.bz.t0=Date.now(); c.bz.end=c.bz.t0+H.cfg.win*1000; c.bz.D=0;
   c.tb={}; c.order=[]; c.j={};
   Sound.sfx("open");
   commit(); renderModal();
@@ -1921,7 +1924,8 @@ function renderModal(){
     const flags=(c.order||[]).length, ins=(c.order||[]).filter(k=>c.tb[k].sub).length;
     if(c.rd==="idle") txt=el("div",{class:"hold-text"},el("b",{text:"Hold SPACE for half a second"})," to send the clue to the teams' phones, then keep holding while you read it out loud.");
     else if(c.rd==="reading") txt=el("div",{class:"hold-text"},el("b",{text:"Teams can see the clue."})," Keep holding while you read. Let go when you finish to let every team raise a flag.");
-    else if(c.rd==="open"&&c.bz.open) txt=el("div",{class:"hold-text"},el("b",{text:"Flags are open: "}),el("b",{id:"mWin",text:secsLeft(c.bz.end)+"s"}),el("br")," Any team can raise a flag and write an answer.");
+    else if(c.rd==="open"&&c.bz.open&&!c.bz.D) txt=el("div",{class:"hold-text"},el("b",{text:"Waiting for the first flag: "}),el("b",{id:"mWin",text:secsLeft(c.bz.end)+"s"}),el("br")," If no team raises a flag in time, the clue is over.");
+    else if(c.rd==="open"&&c.bz.open) txt=el("div",{class:"hold-text"},el("b",{text:"Round ends in "}),el("b",{id:"mWin",text:secsLeft(c.bz.end)+"s"}),el("br")," Other teams can still raise a flag and answer until then.");
     else if(c.rd==="open") txt=el("div",{class:"hold-text"},el("b",{text:"Flag time is over."})," Waiting for the last whiteboards…");
     else txt=el("div",{class:"hold-text"},el("b",{text:flags?"All answers are in!":"No team raised a flag."}),flags?" Check each whiteboard (✓ or ✗), then Score & back to board.":" Reveal the answer, then go back to the board.");
     holdBox.append(key,txt); m.append(holdBox);
@@ -1991,8 +1995,8 @@ function renderBuzzBox(){
   const order=c.order||[], flags=order.length, writing=order.filter(k=>!c.tb[k].sub).length, allIn=c.rd==="judge";
   const left=c.bz.open?secsLeft(c.bz.end):0;
   box.className="buzzbox"+(allIn&&flags?" allin":"");
-  const title=c.bz.open?"FLAGS OPEN":allIn?(flags?"ALL ANSWERS ARE IN":"TIME'S UP"):"WAITING FOR ANSWERS";
-  const sub=c.bz.open?(flags?flags+" team"+(flags===1?"":"s")+" buzzed in":"Waiting for flags"):allIn?(flags?"Check the whiteboards":"No team raised a flag"):writing+" still writing";
+  const title=c.bz.open?(flags?"ROUND CLOCK":"WAITING FOR FIRST FLAG"):allIn?(flags?"ALL ANSWERS ARE IN":"TIME'S UP"):"WAITING FOR ANSWERS";
+  const sub=c.bz.open?(flags?flags+" team"+(flags===1?"":"s")+" buzzed in":"No flags yet"):allIn?(flags?"Check the whiteboards":"No team raised a flag"):writing+" still writing";
   const head=el("div",{class:"bb-row"},el("div",{class:"bb-timer"+(c.bz.open&&left===0?" zero":""),text:c.bz.open?String(left):String(flags)}),el("div",{class:"bb-name"},el("small",{text:title}),sub));
   const list=flags?el("div",{class:"bb-flags"},...order.map(k=>{ const t=c.tb[k], s=H.seats.find(x=>x.key===k);
     return el("div",{class:"bb-flag"},el("span",{class:"mf"}),el("span",{class:"nm",text:s?s.name:"Team"}),el("span",{class:"s"+(t.sub?" in":""),text:t.sub?(t.late?"time up":"✓ in"):"✍ "+secsLeft(t.due)+"s"})); })):"";
@@ -2138,7 +2142,7 @@ $("hostName").addEventListener("input",e=>{ if(!H) return; H.hostName=cleanName(
 $("copyCode").onclick=()=>copyText(H.code,"Code");
 $("copyLink").onclick=()=>copyText(inviteLink(H.code),"Invite link");
 $("hostStart").onclick=()=>{ if(!H||!H.seats.length) return; H.phase="setup"; commit(); };
-["cfgWin","cfgAns"].forEach(id=>$(id).addEventListener("change",()=>{ if(!H) return; H.cfg={win:+$("cfgWin").value||15,ans:+$("cfgAns").value||5}; store.set("jt.cfg",H.cfg); saveHost(); pushHost(); }));
+["cfgWin","cfgAns"].forEach(id=>$(id).addEventListener("change",()=>{ if(!H) return; H.cfg={win:+$("cfgWin").value||10,ans:+$("cfgAns").value||15}; store.set("jt.cfg2",H.cfg); saveHost(); pushHost(); }));
 $("setupCsv").onclick=pickCsv;
 $("beginGame").onclick=()=>{ if(!H||!H.seats.length) return; H.seats.forEach(s=>{ if(!s.avatar) s.avatar=autoAvatar(); }); H.phase="game"; H.round="SJ"; H.used=[]; H.cur=null; H.fj=null; H.seats.forEach(s=>s.score=0); pickDD(); commit(); };
 $("resetBtn").onclick=()=>{ H.used=[]; H.seats.forEach(s=>s.score=0); H.cur=null; H.fj=null; cancelHold(); pickDD(); H.round="SJ"; closeModal(); commit(); };
@@ -2381,9 +2385,12 @@ function renderPlayerClue(hp,pl,myKey,idx){
   /* new clue: clean whiteboard, lower the flag */
   if(P.wbCs!==cs){ P.wbCs=cs; $("wbText").value=""; $("flagPole").classList.remove("up"); }
   const fl=Array.isArray(cur.fl)?cur.fl:[], sb=Array.isArray(cur.sb)?cur.sb:[];
-  if(cur.rd==="open"&&bz.open){ const wk=cs+":"+bz.n; if(P.winKey!==wk){ P.winKey=wk; P.winStart=performance.now(); P.winMs=+bz.w||15000; } }
-  if(fl.includes(myKey)&&!(P.tb&&P.tb.cs===cs&&P.tb.n===bz.n)) P.tb={cs,n:bz.n,start:performance.now(),ms:+bz.aw||5000,sent:sb.includes(myKey),text:""};
+  /* keep local countdowns in step with the host's clock (only nudge when off by more than ~1s) */
+  if(cur.rd==="open"&&bz.open){ const wk=cs+":"+bz.n, wl=+bz.wl||0, have=P.winKey===wk?P.winMs-(performance.now()-P.winStart):-1e9;
+    if(P.winKey!==wk||Math.abs(have-wl)>900){ P.winKey=wk; P.winStart=performance.now(); P.winMs=wl; } }
+  if(fl.includes(myKey)&&!(P.tb&&P.tb.cs===cs&&P.tb.n===bz.n)) P.tb={cs,n:bz.n,start:performance.now(),ms:+bz.dl||+bz.aw||15000,sent:sb.includes(myKey),text:""};
   const mineTb=P.tb&&P.tb.cs===cs&&P.tb.n===bz.n?P.tb:null;
+  if(mineTb&&!mineTb.sent&&+bz.dl>0){ const rem=mineTb.ms-(performance.now()-mineTb.start); if(Math.abs(rem-bz.dl)>900){ mineTb.start=performance.now(); mineTb.ms=+bz.dl; } }
   if(mineTb&&(cur.rd==="open"||cur.rd==="judge")){ renderFlagView(cur,mineTb,fl,sb,myKey); return; }
   ov.classList.remove("writing");
   $("pcFlagWrap").hidden=true; $("pcBuzzWrap").hidden=false;
@@ -2435,7 +2442,7 @@ function renderFlagView(cur,t,fl,sb,myKey){
     const i=$("wbBar").firstElementChild, ni=i.cloneNode(); ni.style.setProperty("--d",Math.max(0,t.ms-(performance.now()-t.start))+"ms"); i.replaceWith(ni);
   }
   const others=fl.length-1;
-  $("buzzedSub").textContent=canWrite?"Write your answer and tap Submit":sent?"Answer locked in."+(judging?" The host is checking answers.":" Waiting for the other teams."):"Time's up.";
+  $("buzzedSub").textContent=canWrite?"Write your answer and tap Submit before the clock runs out":sent?"Answer locked in."+(judging?" The host is checking answers.":" Other teams can still buzz in until the clock runs out."):"Time's up.";
   $("pcResult").textContent=others>0?others+" other team"+(others===1?"":"s")+" raised a flag":"";
   phoneTick();
 }
@@ -2488,7 +2495,7 @@ function pressBuzzer(e){
   const hp=P.lastHP; if(!hp||!hp.cur||!hp.cur.bz) return;
   const n=hp.cur.bz.n, cs=+hp.cs||0;
   P.buzzed={cs,n};
-  P.tb={cs,n,start:performance.now(),ms:+hp.cur.bz.aw||5000,sent:false,text:""};
+  P.tb={cs,n,start:performance.now(),ms:+hp.cur.bz.dl||+hp.cur.bz.aw||15000,sent:false,text:""};
   btn.classList.remove("live");
   try{ if(navigator.vibrate) navigator.vibrate(60); }catch(err){}
   P.room.presence({buzz:{c:cs,n,t:Date.now()}}).catch(()=>{});
