@@ -1126,6 +1126,13 @@ function rid(n){ const a="abcdefghijkmnpqrstuvwxyz23456789"; let s=""; const b=c
 const DEV_ID=store.get("jt.dev",null)||(()=>{ const v=rid(12); store.set("jt.dev",v); return v; })();
 const PEER_PREFIX="bobgames-jteams-v1-";
 const PING_MS=3000, DEAD_MS=10000;
+/* Connection helpers. STUN finds a direct path; the Metered TURN relay (free plan, 500 MB/month)
+   carries game messages for phones that can't connect directly (guest Wi-Fi, cellular, strict routers). */
+const RELAY_USER="202fc1033839a7a60551a613", RELAY_PASS="dAe8sN6yp2/YAkkk";
+const PEER_OPTS={debug:0,config:{iceServers:[
+  {urls:["stun:stun.l.google.com:19302","stun:stun.relay.metered.ca:80"]},
+  {urls:["turn:global.relay.metered.ca:80","turn:global.relay.metered.ca:80?transport=tcp","turn:global.relay.metered.ca:443","turns:global.relay.metered.ca:443?transport=tcp"],username:RELAY_USER,credential:RELAY_PASS}
+]}};
 const NET_MSG={
   "peer-unavailable":"no game with that code is open",
   "unavailable-id":"that game code is already in use",
@@ -1192,7 +1199,7 @@ function gameRoom(role,code){
     conn.on("error",()=>{});
   }
   function startHost(){
-    peer=new Peer(hostId,{debug:0});
+    peer=new Peer(hostId,PEER_OPTS);
     peer.on("open",()=>{ everOpen=true; err=null; setOpen(true); emitPeers(); });
     peer.on("connection",conn=>{ if(!left) hostAttach(conn); });
     peer.on("disconnected",()=>{ setOpen(false); if(!left) setTimeout(()=>{ try{ if(!left&&peer&&!peer.destroyed) peer.reconnect(); }catch(e){} },1000); });
@@ -1224,7 +1231,7 @@ function gameRoom(role,code){
   }
   function scheduleReconnect(){ if(left||stopped) return; clearTimeout(reconnectT); reconnectT=setTimeout(connectToHost,2000); }
   function startPlayer(){
-    peer=new Peer(undefined,{debug:0});
+    peer=new Peer(undefined,PEER_OPTS);
     peer.on("open",()=>{ everOpen=true; connectToHost(); });
     peer.on("disconnected",()=>{ if(!left) setTimeout(()=>{ try{ if(!left&&peer&&!peer.destroyed) peer.reconnect(); }catch(e){} },1000); });
     peer.on("error",e=>{ const t=e&&e.type||"error"; if(t==="peer-unavailable"){ misses++; setErr(t); scheduleReconnect(); return; } setErr(t); });
@@ -2243,7 +2250,8 @@ function joinFailed(){
   const c=P.code, err=P.err, conn=P.room.connected(), d=P.room.diag?P.room.diag():{}, others=d.others||0;
   let msg;
   if(err) msg=`Couldn't connect to game ${c}: ${netMsg(err)}.`;
-  else if(d.err==="peer-unavailable"||(!conn&&d.everOpen)) msg=`No game with code ${c} is open right now. Check the code, and make sure the host's screen is still open on the game code page.`;
+  else if(d.err==="peer-unavailable") msg=`No game with code ${c} is open right now. Check the code, and make sure the host's screen is still open on the game code page.`;
+  else if(!conn&&d.everOpen) msg=`Found game ${c}, but this phone couldn't connect to the host's screen. Turn on Wi-Fi and join the same Wi-Fi network as the host's computer (not cellular data), then tap Join game again.`;
   else if(!conn) msg=`This device couldn't connect${d.err?" ("+netMsg(d.err)+")":""}. Check the internet connection and try again. If it keeps failing, put this phone on the same Wi-Fi as the host.`;
   else if(others) msg=`Found game ${c}, but the host's screen isn't answering. Keep the host's screen open and in front, then try again.`;
   else msg=`No game with code ${c} is open right now. Check the code, and make sure the host's screen is still open on the game code page.`;
